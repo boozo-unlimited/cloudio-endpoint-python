@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.11+gadmo.1 - (2026-12-20)
+Fork of 0.2.11 for the gadmo-cloudio-gateway (Python 3.5). Not published on PyPI.
+### Implemented enhancements:
+- `@get` requests: the endpoint answers with the current value of the attribute on
+  `@current/<replyTo>/<attribute uuid>`, only to the requester (see README)
+### Fixed bugs:
+- Logging of exceptions in `CloudioEndpoint` no longer fails on Python 3 (`exception.message`)
+### Other changes:
+- Debug log messages in `MqttReconnectClient` (disconnect and reconnect thread), as deployed on the gateway
+
 ## 0.2.11 - (2018-12-30)
 ### Fixed bugs:
 - Improved reconnection procedure. Related to issue [#16](https://github.com/cloudio-project/cloudio-endpoint-python/issues/16)

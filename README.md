@@ -4,6 +4,34 @@ Python endpoint (IoT device) library for [cloud.iO](https://cloudio.hevs.ch).
 The endpoint has been tested with python version 2.7.x. The code is developed to 
 support also python version 3.x, but has not been tested. 
 
+> **Fork for the gadmo-cloudio-gateway.** This branch is based on version 0.2.11 and
+> runs on Python 3.5. It adds `@get`/`@current` requests (see below). It is an
+> intermediate step until the gateway moves to ThingsBoard and is not published on PyPI.
+
+## @get and @current requests
+
+Any client can ask the endpoint for the current value of an attribute. The answer is
+sent only to the requester:
+
+```
+@get/<attribute uuid>
+{"replyTo": "<requester>", "correlationId": "<id>"}
+
+@current/<requester>/<attribute uuid>
+{"type": "Integer", "constraint": "Status", "timestamp": 1766..., "value": 3, "correlationId": "<id>"}
+```
+
+- `<attribute uuid>` is the same path as in `@set` and `@update` messages, for example
+  `my-endpoint/nodes/MyNode/objects/MyObject/attributes/myAttribute`.
+- `replyTo` is mandatory: it must not be empty, must not contain `/`, `+` or `#`, and
+  is at most 128 characters long. Use the MQTT client ID of the requester.
+- `correlationId` is optional. If present, it is echoed in the answer.
+- The answer payload is the same as the one of an `@update` message plus `correlationId`.
+  It is published with QoS 1 and not retained.
+- Invalid requests, unknown nodes or attributes are logged and not answered.
+- The reply topic only routes the answer. It is no access control: a client subscribing
+  to `@current/#` sees all answers.
+
 ## Introduction
 
 This software allows to represent an IoT device in cloud.iO (the cloud). 

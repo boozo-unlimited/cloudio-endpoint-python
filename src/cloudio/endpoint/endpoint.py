@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import json
 import time
 import logging
 import traceback
@@ -63,6 +64,8 @@ class CloudioEndpoint(CloudioNodeContainer):
     ENDPOINT_IDENTITY_FILE_PROPERTY = u'ch.hevs.cloudio.endpoint.ssl.clientCert'        # PKCS12 based file (*.p12)
     ENDPOINT_IDENTITY_CERT_FILE_PROPERTY = u'ch.hevs.cloudio.endpoint.ssl.clientCert'   # (*.pem)
     ENDPOINT_IDENTITY_KEY_FILE_PROPERTY = u'ch.hevs.cloudio.endpoint.ssl.clientKey'     # (*.pem)
+
+    MAX_REPLY_TO_LENGTH = 128   # Max. length of the 'replyTo' field of a @get request
 
     log = logging.getLogger(__name__)
 
@@ -168,15 +171,27 @@ class CloudioEndpoint(CloudioNodeContainer):
             if action == '@set':
                 location.pop()
                 self._set(msg.topic, location, messageFormat, payload)
+            elif action == '@get':
+                location.pop()
+                self._get(msg.topic, location, messageFormat, payload)
             else:
                 self.log.error('Method \"' + action + '\" not supported!')
         except Exception as exception:
-            self.log.error(u'Exception :' + exception.message)
+            self.log.error(u'Exception :' + str(exception))
             traceback.print_exc()
 
     def subscribeToSetCommands(self):
-        (result, mid) = self._client.subscribe(u'@set/' + self.getUuid().toString() + '/#', 1)
-        return True if result == self._client.MQTT_ERR_SUCCESS else False
+        """Subscribes to the @set and @get topics of this endpoint.
+
+        :return: True if both subscriptions succeeded
+        """
+        success = True
+        for action in (u'@set', u'@get'):
+            (result, mid) = self._client.subscribe(action + u'/' + self.getUuid().toString() + '/#', 1)
+            if result != self._client.MQTT_ERR_SUCCESS:
+                self.log.error(u'Could not subscribe to ' + action + u' topic!')
+                success = False
+        return success
 
     def addNode(self, nodeName, clsOrObject):
         if nodeName != '' and clsOrObject != None:
@@ -243,6 +258,80 @@ class CloudioEndpoint(CloudioNodeContainer):
         else:
             self.log.error('Invalid topic: ' + topic)
 
+    def _isValidReplyTo(self, replyTo):
+        """Checks that the replyTo field of a @get request can be used as a single topic level.
+        """
+        return isinstance(replyTo, six.string_types) and \
+            0 < len(replyTo) <= self.MAX_REPLY_TO_LENGTH and \
+            not any(c in replyTo for c in ('/', '+', '#'))
+
+    def _get(self, topic, location, messageFormat, data):
+        """Answers a @get request with the current value of a cloud.iO attribute.
+
+        The request payload is a JSON object: {"replyTo": "<requester>", "correlationId": "<id>"}.
+        'replyTo' is mandatory, 'correlationId' is optional and echoed in the answer.
+
+        The answer is published (QoS 1, not retained) only to the requester:
+        @current/<replyTo>/<attribute uuid>
+        Its payload is the same as the one of an @update message, plus the 'correlationId'.
+
+        Invalid requests are logged and not answered.
+
+        :param topic: Topic representing the attribute
+        :param location: Location stack
+        :type location list
+        :param messageFormat: Message format according to the data parameter
+        :param data: The request payload
+        :return:
+        """
+        try:
+            try:
+                request = json.loads(data)
+            except ValueError:
+                self.log.error(u'@get request is not valid JSON: ' + topic)
+                return
+
+            if not isinstance(request, dict):
+                self.log.error(u'@get request is not a JSON object: ' + topic)
+                return
+
+            replyTo = request.get(u'replyTo')
+            if not self._isValidReplyTo(replyTo):
+                self.log.error(u'@get request with missing or invalid "replyTo": ' + topic)
+                return
+
+            # The path to the location must be start with the actual UUID of the endpoint.
+            if not (location and self.uuid == location.pop() and
+                    location and 'nodes' == location.pop() and
+                    location):
+                self.log.error(u'Invalid topic: ' + topic)
+                return
+
+            # Get the node with the name according to the topic
+            nodeName = location.pop()
+            node = self.nodes.get(nodeName)
+            if not node:
+                self.log.error(u'Node \"' + nodeName + u'\" not found!')
+                return
+
+            # Get the attribute reference
+            attribute = node.findAttribute(location)
+            if not attribute:
+                self.log.error(u'Attribute not found: ' + topic)
+                return
+
+            response = json.loads(self.messageFormat.serializeAttribute(attribute))
+            if u'correlationId' in request:
+                response[u'correlationId'] = request[u'correlationId']
+
+            if self.isOnline():
+                self._client.publish(u'@current/' + replyTo + u'/' + attribute.getUuid().toString(),
+                                     json.dumps(response), 1, False)
+            else:
+                self.log.info(u'Not answering @get request. No connection to broker!')
+        except Exception as exception:
+            self.log.error(u'Exception while answering @get request ' + topic + u': ' + str(exception))
+
     ######################################################################
     # Interface implementations
     #
@@ -269,7 +358,7 @@ class CloudioEndpoint(CloudioNodeContainer):
             try:
                 messageQueued = self._client.publish(u'@update/' + attribute.getUuid().toString(), data, 1, False)
             except Exception as exception:
-                self.log.error(u'Exception :' + exception.message)
+                self.log.error(u'Exception :' + str(exception))
 
         # If the message could not be send for any reason, add the message to the pending
         # updates persistence if available.
@@ -279,7 +368,7 @@ class CloudioEndpoint(CloudioNodeContainer):
                                      + '-' + str(TimeStampProvider.getTimeInMilliseconds()),
                                      PendingUpdate(data))
             except Exception as exception:
-                self.log.error(u'Exception :' + exception.message)
+                self.log.error(u'Exception :' + str(exception))
                 traceback.print_exc()
 
         # Check if there are messages in the persistence store to send
