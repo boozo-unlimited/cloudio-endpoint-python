@@ -249,6 +249,7 @@ class CloudioEndpoint(CloudioNodeContainer):
                 # Get the attribute reference
                 attribute = node.findAttribute(location)
                 if attribute:
+                    self.log.info(u'@set %s: %s' % (topic, data))
                     # Deserialize the message into the attribute
                     messageFormat.deserializeAttribute(data, attribute)
                 else:
@@ -325,8 +326,9 @@ class CloudioEndpoint(CloudioNodeContainer):
                 response[u'correlationId'] = request[u'correlationId']
 
             if self.isOnline():
-                self._client.publish(u'@current/' + replyTo + u'/' + attribute.getUuid().toString(),
-                                     json.dumps(response), 1, False)
+                currentTopic = u'@current/' + replyTo + u'/' + attribute.getUuid().toString()
+                self._client.publish(currentTopic, json.dumps(response), 1, False)
+                self.log.info(u'@get %s answered on %s: value %s' % (topic, currentTopic, response.get(u'value')))
             else:
                 self.log.info(u'Not answering @get request. No connection to broker!')
         except Exception as exception:

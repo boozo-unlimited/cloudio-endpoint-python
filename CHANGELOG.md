@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11+gadmo.2 - (2026-12-20)
+### Implemented enhancements:
+- Info log line for each `@set` request (topic and payload) and each answered `@get` request
+  (topic, `@current` topic and value)
+
 ## 0.2.11+gadmo.1 - (2026-12-20)
 Fork of 0.2.11 for the gadmo-cloudio-gateway (Python 3.5). Not published on PyPI.
 ### Implemented enhancements:
