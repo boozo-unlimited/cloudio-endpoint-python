@@ -29,6 +29,7 @@ sent only to the requester:
 - The answer payload is the same as the one of an `@update` message plus `correlationId`.
   It is published with QoS 1 and not retained.
 - Invalid requests, unknown nodes or attributes are logged and not answered.
+- Each answered `@get` and each `@set` request is logged at level INFO (since `0.2.11+gadmo.2`).
 - The reply topic only routes the answer. It is no access control: a client subscribing
   to `@current/#` sees all answers.
 
