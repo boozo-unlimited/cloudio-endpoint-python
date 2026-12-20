@@ -146,9 +146,12 @@ class MqttAsyncClient():
         # Stop MQTT client if still running
         if self._client:
             if force_client_disconnect:
+                self.log.info('Disc: Disconnecting client')
                 self._client.on_disconnect = None   # Want get a disconnect callback call
                 self._client.disconnect()
+            self.log.info('Disc: Stopping client loop')
             self._client.loop_stop()
+            self.log.info('Disc: Removing client')
             self._client = None
 
         self._isConnected = False
@@ -324,7 +327,9 @@ class MqttReconnectClient(MqttAsyncClient):
         self.log.info(u'Mqtt client reconnect thread running...')
 
         # Close any previous connection
+        self.log.info(u'Thread: Disconnecting client...')
         self.disconnect()
+        self.log.info(u'Thread: Client disconnected')
 
         while not self.isConnected() and self._connectionThreadLooping:
             try:
