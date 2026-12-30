@@ -9,10 +9,6 @@ from unittest import mock
 
 from cloudio import mqtt_helpers
 
-# Python 3.9 removed isAlive(). Allows to run these tests with newer versions too.
-if not hasattr(threading.Thread, 'isAlive'):
-    threading.Thread.isAlive = threading.Thread.is_alive
-
 TIMEOUT = 3.0           # [s] Longest time to wait for something that has to happen
 
 

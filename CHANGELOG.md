@@ -4,6 +4,7 @@
 ### Fixed bugs:
 - Attributes are found again with Python 3.13: the new internal class field `__firstlineno__` was
   taken for an attribute (`AssertionError: Wrong type`)
+- Reconnecting works with Python 3.9 and later: `Thread.isAlive()` was removed there, `is_alive()` is used now
 
 ## 0.2.11+gadmo.3 - (2026-12-30)
 ### Fixed bugs:
