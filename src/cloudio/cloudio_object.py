@@ -203,7 +203,9 @@ class _InternalObject(CloudioObjectContainer, CloudioAttributeContainer):
                        isinstance(attr, types.StringType) or \
                        isinstance(attr, types.UnicodeType):
 
-                        if field not in ('__module__', '__doc__'):  # Some excludes:
+                        # Exclude the internal fields of Python, such as __module__ and __doc__.
+                        # New versions add more of them, for example __firstlineno__ (Python 3.13)
+                        if not (field.startswith('__') and field.endswith('__')):
                             attribute = CloudioAttribute()
                             attribute.setConstraint('static')
                             attribute.setName(field)
