@@ -43,18 +43,17 @@ class MqttAsyncClient():
         self._clientCleanSession = clean_session
 
     def _createMqttClient(self):
-        self._clientLock.acquire()
-        if self._client is None:
-            if self._clientClientId:
-                self._client = mqtt.Client(client_id=self._clientClientId,
-                                           clean_session=self._clientCleanSession)
-            else:
-                self._client = mqtt.Client()
+        with self._clientLock:
+            if self._client is None:
+                if self._clientClientId:
+                    self._client = mqtt.Client(client_id=self._clientClientId,
+                                               clean_session=self._clientCleanSession)
+                else:
+                    self._client = mqtt.Client()
 
-            self._client.on_connect = self.onConnect
-            self._client.on_disconnect = self.onDisconnect
-            self._client.on_message = self.onMessage
-        self._clientLock.release()
+                self._client.on_connect = self.onConnect
+                self._client.on_disconnect = self.onDisconnect
+                self._client.on_message = self.onMessage
 
     def setOnConnectCallback(self, onConnectCallback):
         self._onConnectCallback = onConnectCallback
@@ -98,38 +97,37 @@ class MqttAsyncClient():
             if options._tlsVersion.lower() in ('tlsv1', 'tlsv1.0'):
                 tlsVersion = ssl.PROTOCOL_TLSv1
 
-        self._clientLock.acquire()  # Protect _client attribute
+        with self._clientLock:  # Protect _client attribute
 
-        # Create MQTT client if necessary
-        self._createMqttClient()
+            # Create MQTT client if necessary
+            self._createMqttClient()
 
-        if options.will:
-            self._client.will_set(options.will['topic'],
-                                  options.will['message'],
-                                  options.will['qos'],
-                                  options.will['retained'])
-        if self._client:
-            if clientCertFile:
-                port = 8883 # Port with ssl
-                self._client.tls_set(options._caFile,  # CA certificate
-                                    certfile=clientCertFile,  # Client certificate
-                                    keyfile=clientKeyFile,  # Client private key
-                                    tls_version=tlsVersion,  # ssl.PROTOCOL_TLSv1, ssl.PROTOCOL_TLSv1_2
-                                    ciphers=None)      # None, 'ALL', 'TLSv1.2', 'TLSv1.0'
-                self._client.tls_insecure_set(True)  # True: No verification of the server hostname in the server certificate
+            if options.will:
+                self._client.will_set(options.will['topic'],
+                                      options.will['message'],
+                                      options.will['qos'],
+                                      options.will['retained'])
+            if self._client:
+                if clientCertFile:
+                    port = 8883 # Port with ssl
+                    self._client.tls_set(options._caFile,  # CA certificate
+                                        certfile=clientCertFile,  # Client certificate
+                                        keyfile=clientKeyFile,  # Client private key
+                                        tls_version=tlsVersion,  # ssl.PROTOCOL_TLSv1, ssl.PROTOCOL_TLSv1_2
+                                        ciphers=None)      # None, 'ALL', 'TLSv1.2', 'TLSv1.0'
+                    self._client.tls_insecure_set(True)  # True: No verification of the server hostname in the server certificate
 
-            # Check if username and password is provided
-            if options._username:
-                password = options._password
-                if not options._password:
-                    # paho client v1.3 and higher do no more accept '' as empty string. Need None
-                    password = None
-                self._client.username_pw_set(options._username, password=password)
+                # Check if username and password is provided
+                if options._username:
+                    password = options._password
+                    if not options._password:
+                        # paho client v1.3 and higher do no more accept '' as empty string. Need None
+                        password = None
+                    self._client.username_pw_set(options._username, password=password)
 
-            self._client.connect(self._host, port=port)
-            self._client.loop_start()
-            time.sleep(1)  # Wait a bit for the callback onConnect to be called
-        self._clientLock.release()
+                self._client.connect(self._host, port=port)
+                self._client.loop_start()
+                time.sleep(1)  # Wait a bit for the callback onConnect to be called
 
     def disconnect(self, force_client_disconnect=True):
         """Disconnects MQTT client
@@ -142,21 +140,19 @@ class MqttAsyncClient():
         :return None
         :rtype: None
         """
-        self._clientLock.acquire()
-        # Stop MQTT client if still running
-        if self._client:
-            if force_client_disconnect:
-                self.log.info('Disc: Disconnecting client')
-                self._client.on_disconnect = None   # Want get a disconnect callback call
-                self._client.disconnect()
-            self.log.info('Disc: Stopping client loop')
-            self._client.loop_stop()
-            self.log.info('Disc: Removing client')
-            self._client = None
+        with self._clientLock:
+            # Stop MQTT client if still running
+            if self._client:
+                if force_client_disconnect:
+                    self.log.info('Disc: Disconnecting client')
+                    self._client.on_disconnect = None   # Want get a disconnect callback call
+                    self._client.disconnect()
+                self.log.info('Disc: Stopping client loop')
+                self._client.loop_stop()
+                self.log.info('Disc: Removing client')
+                self._client = None
 
-        self._isConnected = False
-
-        self._clientLock.release()
+            self._isConnected = False
 
     def isConnected(self):
         return self._client and self._isConnected

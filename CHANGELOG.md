@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11+gadmo.3 - (2026-12-30)
+### Fixed bugs:
+- Fixed a deadlock in `MqttReconnectClient`: after a failed connection attempt, the client did not
+  subscribe again after the next connection loss
+
 ## 0.2.11+gadmo.2 - (2026-12-20)
 ### Implemented enhancements:
 - Info log line for each `@set` request (topic and payload) and each answered `@get` request
