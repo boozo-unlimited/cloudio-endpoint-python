@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+### Fixed bugs:
+- Attributes are found again with Python 3.13: the new internal class field `__firstlineno__` was
+  taken for an attribute (`AssertionError: Wrong type`)
+
 ## 0.2.11+gadmo.3 - (2026-12-30)
 ### Fixed bugs:
 - Fixed a deadlock in `MqttReconnectClient`: after a failed connection attempt, the client did not
