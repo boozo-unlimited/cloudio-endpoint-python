@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 
-from six import iterkeys
 import os
 import time
 from threading import Thread, RLock, Event, current_thread
@@ -473,6 +472,7 @@ class MemoryPersistence(MqttClientPersistence):
     def __init__(self):
         super(MemoryPersistence, self).__init__()
         self._persistance = {}
+        self._lock = RLock()    # Several threads store, read and remove messages
 
     def open(self, clientId, serverUri):
         pass
@@ -481,35 +481,37 @@ class MemoryPersistence(MqttClientPersistence):
         self.clear()
 
     def put(self, key, persistable):
-        self._persistance[key] = persistable
+        with self._lock:
+            self._persistance[key] = persistable
 
     def get(self, key):
-        if key in self._persistance:
-            return self._persistance[key]
-        return None
+        with self._lock:
+            return self._persistance.get(key)
 
     def containsKey(self, key):
-        return True if key in self._persistance else False
+        with self._lock:
+            return key in self._persistance
 
     def keys(self):
-        keys = []
-        for key in iterkeys(self._persistance):
-            keys.append(key)
-        return keys
+        with self._lock:
+            return list(self._persistance)
 
     def remove(self, key):
         # Remove the key if it exist. If it does not exist
         # leave silently
-        self._persistance.pop(key, None)
+        with self._lock:
+            self._persistance.pop(key, None)
 
     def clear(self):
-        self._persistance.clear()
+        with self._lock:
+            self._persistance.clear()
 
 class MqttDefaultFilePersistence(MqttClientPersistence):
     """Persistance store providing file based storage.
     """
 
     DEFAULT_DIRECTORY = '~/mqtt-persistence'
+    TEMPORARY_SUFFIX = '.tmp'       # Files which are not completely written yet
 
     def __init__(self, directory=None):
         """
@@ -569,21 +571,31 @@ class MqttDefaultFilePersistence(MqttClientPersistence):
         if isinstance(persistable, str):
             persistable = PendingUpdate(persistable)
 
-        with open(self._keyFileName(key), mode='wb') as file:
-            file.write(persistable.getHeaderBytes())
+        data = persistable.getHeaderBytes()
+        if not isinstance(data, bytes):
+            data = data.encode('utf-8')
+
+        # Write a temporary file and rename it: Another thread must not read a half-written message
+        temporaryFileName = self._keyFileName(key) + self.TEMPORARY_SUFFIX
+        with open(temporaryFileName, mode='wb') as file:
+            file.write(data)
+        getattr(os, 'replace', os.rename)(temporaryFileName, self._keyFileName(key))   # Python 2 has no os.replace()
 
     def get(self, key):
         if os.path.exists(self._keyFileName(key)):
             with open(self._keyFileName(key), mode='rb') as file:
-                return PendingUpdate(file.read())
+                data = file.read()
+            if not isinstance(data, str):
+                data = data.decode('utf-8')     # Python 3: Same type as it was stored
+            return PendingUpdate(data)
         return None
 
     def containsKey(self, key):
         return True if os.path.exists(self._keyFileName(key)) else False
 
     def keys(self):
-        keys = next(os.walk(self._storageDirectory()))[2]
-        return keys
+        fileNames = next(os.walk(self._storageDirectory()))[2]
+        return [name for name in fileNames if not name.endswith(self.TEMPORARY_SUFFIX)]
 
     def remove(self, key):
         # Remove the key if it exist. If it does not exist
