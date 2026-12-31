@@ -4,6 +4,7 @@
 import os
 import json
 import time
+import threading
 import logging
 import traceback
 import six
@@ -66,6 +67,7 @@ class CloudioEndpoint(CloudioNodeContainer):
     ENDPOINT_IDENTITY_KEY_FILE_PROPERTY = u'ch.hevs.cloudio.endpoint.ssl.clientKey'     # (*.pem)
 
     MAX_REPLY_TO_LENGTH = 128   # Max. length of the 'replyTo' field of a @get request
+    RESEND_PAUSE = 0.01         # [s] Pause after each stored message that is sent again
 
     log = logging.getLogger(__name__)
 
@@ -138,10 +140,25 @@ class CloudioEndpoint(CloudioNodeContainer):
         self._client.setOnConnectedCallback(self._onConnected)
         # Register callback method to be called when receiving a message over MQTT
         self._client.setOnMessageCallback(self._onMessageArrived)
+
+        # Stored messages are sent by a separate thread: This can take minutes and must not block the
+        # threads which change the attributes
+        self._closing = False
+        self._resendEvent = threading.Event()
+        self._resendThread = None   # type: threading.Thread
+        if self.persistence:
+            self._resendThread = threading.Thread(target=self._runResendThread, name='cloudio-resend-' + self.uuid)
+            self._resendThread.daemon = True
+            self._resendThread.start()
+
         # Start the client
         self._client.start()
 
     def close(self):
+        # Stop sending stored messages
+        self._closing = True
+        self._resendEvent.set()
+
         # Stop Mqtt client
         self._client.stop()
 
@@ -375,8 +392,8 @@ class CloudioEndpoint(CloudioNodeContainer):
 
         # Check if there are messages in the persistence store to send
         if messageQueued and self.persistence and len(self.persistence.keys()) > 0:
-            # Try to send stored messages to cloud.iO
-            self._purgePersistentDataStore()
+            # Let the resend thread send them to cloud.iO
+            self._resendEvent.set()
 
     def attributeHasChangedByCloud(self, attribute):
         """Informs the endpoint that an underlying attribute has changed (initiated from the cloud).
@@ -421,35 +438,69 @@ class CloudioEndpoint(CloudioNodeContainer):
         strMessage = self.messageFormat.serializeEndpoint(self)
         self._client.publish(u'@online/' + self.uuid, strMessage, 1, True)
 
+    def _runResendThread(self):
+        """Sends the stored messages each time attributeHasChangedByEndpoint() asks for it."""
+        while True:
+            self._resendEvent.wait()
+            self._resendEvent.clear()
+            if self._closing:
+                return
+            try:
+                self._purgePersistentDataStore()
+            except Exception as exception:
+                self.log.error(u'Exception while sending stored messages: ' + str(exception))
+                traceback.print_exc()
+
+    @staticmethod
+    def _getTimeFromPersistenceKey(key):
+        """Returns the time in milliseconds at the end of the key of a pending update."""
+        try:
+            return float(key[key.rfind('-') + 1:])
+        except ValueError:
+            return 0.0
+
     def _purgePersistentDataStore(self):
-        """Tries to send stored messages to cloud.iO.
+        """Tries to send stored messages to cloud.iO, the oldest first.
+
+        Takes a long time if there are many messages. Must only be called by the resend thread.
         """
-        if self.persistence:
-            print(str(len(self.persistence.keys())) + ' in persistence')
-            for key in self.persistence.keys():
-                if self.isOnline():
-                    # Is it a pending update?
-                    if key.startswith('PendingUpdate-'):
-                        # Get the pending update persistent object from store
-                        pendingUpdate = self.persistence.get(key)
+        keys = [key for key in self.persistence.keys() if key.startswith('PendingUpdate-')]
+        if not keys:
+            return
+        keys.sort(key=self._getTimeFromPersistenceKey)
 
-                        if pendingUpdate is not None:
-                            if six.PY3:
-                                # getHeaderBytes() already returns a string. No decode() call necessary
-                                print('Copy pers: ' + key + ': ' + pendingUpdate.getHeaderBytes())
-                            else:
-                                print('Copy pers: ' + key + ': ' + pendingUpdate.getHeaderBytes().decode('utf-8'))
+        self.log.info(u'Sending %d stored messages' % len(keys))
+        startTime = time.time()
+        sentMessages = 0
 
-                            # Get the uuid of the endpoint
-                            uuid = pendingUpdate.getUuidFromPersistenceKey(key)
+        for key in keys:
+            if self._closing or not self.isOnline():
+                break
 
-                            # Try to send the update to the broker and remove it from the storage
-                            if self._client.publish(u'@update/' + uuid, pendingUpdate.getHeaderBytes(), 1, False):
-                                # Remove key from store
-                                self.persistence.remove(key)
-                    time.sleep(0)   # Give other threads time to do its job
-                else:
-                    break
+            try:
+                # Get the pending update persistent object from store
+                pendingUpdate = self.persistence.get(key)
+                if pendingUpdate is None:
+                    continue
+
+                # Get the uuid of the endpoint
+                uuid = pendingUpdate.getUuidFromPersistenceKey(key)
+
+                # Try to send the update to the broker and remove it from the storage
+                if not self._client.publish(u'@update/' + uuid, pendingUpdate.getHeaderBytes(), 1, False):
+                    break       # The message stays stored. Continue after the next successful update
+
+                # Remove key from store
+                self.persistence.remove(key)
+                sentMessages += 1
+            except Exception as exception:
+                # Keep the message and continue with the next one
+                self.log.error(u'Could not send stored message %s: %s' % (key, exception))
+
+            time.sleep(self.RESEND_PAUSE)   # Give other threads time to do its job
+
+        self.log.info(u'Sent %d of %d stored messages in %.1f s' %
+                      (sentMessages, len(keys), time.time() - startTime))
 
 
 if __name__ == '__main__':
