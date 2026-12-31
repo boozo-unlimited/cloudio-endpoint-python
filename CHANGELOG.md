@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.11+gadmo.5 - (2026-12-31)
+### Fixed bugs:
+- Changing an attribute no longer blocks while stored messages are sent: a separate thread sends them after a
+  reconnection, each message once and the oldest first
+- `MemoryPersistence` can be used by several threads
+- `MqttDefaultFilePersistence` works with Python 3 and never returns half-written messages
+### Other changes:
+- One log line at the start and at the end of sending stored messages, instead of one line for each message
+
 ## 0.2.11+gadmo.4 - (2026-12-30)
 ### Fixed bugs:
 - Attributes are found again with Python 3.13: the new internal class field `__firstlineno__` was
