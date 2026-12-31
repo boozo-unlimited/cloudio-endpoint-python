@@ -115,7 +115,7 @@ class TestCloudioPersistanceFile(unittest.TestCase):
         # Check if key file was created
         self.assertTrue(os.path.isfile(keyFile))
         # Check if file data is what we expect
-        self.assertEqual(self._getFileContent(keyFile), data)
+        self.assertEqual(self._getFileContent(keyFile), data.encode('utf-8'))
 
         # Tidy up on disk
         shutil.rmtree(testPresistenceDirectory)
